@@ -1,13 +1,11 @@
 const mineflayer = require('mineflayer')
 
-// ===== 改成你自己的服务器信息（在 Aternos 面板首页能看到）=====
+
 const CONFIG = {
   host: 'yeyumc.bbroot.com',        
   username: '31llyx'             // 机器人进服后的名字，随便起
-  const version: '26.1'
-  // auth: 'microsoft'            // 只有开了正版验证才需要，见下方说明
+  version: '26.1'
 }
-// ===============================================================
 
 function start () {
   const bot = mineflayer.createBot(CONFIG)
