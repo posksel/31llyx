@@ -4,7 +4,7 @@ const mineflayer = require('mineflayer')
 const CONFIG = {
   host: 'yeyumc.bbroot.com',        
   username: '31llyx'             // 机器人进服后的名字，随便起
-  // version: '1.20.1',           // 一般不用填，会自动匹配版本
+  version: '26.1'
   // auth: 'microsoft'            // 只有开了正版验证才需要，见下方说明
 }
 // ===============================================================
