@@ -2,21 +2,23 @@ const mineflayer = require('mineflayer')
 
 const CONFIG = {
   host: 'yeyumc.bbroot.com',
-  username: '31llyx',            // 机器人进服后的名字
+  username: '31llyx',
   version: '26.1',
   auth: 'offline',
-  // 自动探测服务器版本，不用手动填写
   checkTimeoutInterval: 120000
 }
 
-const RETRY_DELAY = 30000        // 普通掉线后30秒重连，避开Aternos限流
-const KICK_RETRY_DELAY = 120000  // 被踢出后2分钟再重连，降低风控概率
+const RETRY_DELAY = 30000
+const KICK_RETRY_DELAY = 120000
 
 let bot = null
 let afkTimer = null
 let reconnectTimer = null
+let activeTimer = null
+let isMoving = false
+let moveDirection = 0
 
-// 全局兜底，绝对不让单次错误杀掉进程
+// 全局兜底
 process.on('uncaughtException', (err) => {
   console.log(`[${new Date().toLocaleString()}] 捕获异常：${err.message}`)
 })
@@ -25,10 +27,8 @@ process.on('unhandledRejection', (reason) => {
 })
 
 function cleanup () {
-  if (afkTimer) {
-    clearInterval(afkTimer)
-    afkTimer = null
-  }
+  if (afkTimer) { clearInterval(afkTimer); afkTimer = null }
+  if (activeTimer) { clearInterval(activeTimer); activeTimer = null }
   if (bot) {
     bot.removeAllListeners()
     try { bot.end() } catch (e) {}
@@ -42,10 +42,100 @@ function scheduleReconnect (delay) {
   reconnectTimer = setTimeout(start, delay)
 }
 
+// 轻量活跃系统
+function startActiveBehavior () {
+  if (activeTimer) clearInterval(activeTimer)
+  
+  // 每 15-45 秒随机执行一次活跃动作
+  activeTimer = setInterval(() => {
+    if (!bot || !bot.entity || bot.dead) return
+    
+    const actions = [
+      'swing',      // 挥臂
+      'look',       // 转头
+      'crouch',     // 蹲下/站起
+      'jump',       // 跳跃（如果在地面）
+      'move'        // 移动一小段
+    ]
+    
+    const action = actions[Math.floor(Math.random() * actions.length)]
+    
+    switch (action) {
+      case 'swing':
+        bot.swingArm(Math.random() > 0.5 ? 'left' : 'right')
+        console.log('🎯 挥动武器')
+        break
+        
+      case 'look':
+        bot.look(
+          bot.entity.position.x + (Math.random() - 0.5) * 10,
+          bot.entity.position.y + (Math.random() - 0.5) * 5,
+          bot.entity.position.z + (Math.random() - 0.5) * 10
+        )
+        console.log('👀 环顾四周')
+        break
+        
+      case 'crouch':
+        bot.setControlState('sneak', !bot.isSneaking)
+        setTimeout(() => {
+          if (bot) bot.setControlState('sneak', false)
+        }, 2000)
+        console.log('🧎 蹲下/站起')
+        break
+        
+      case 'jump':
+        if (bot.isMoving || !bot.isGrounded) break
+        bot.setControlState('jump', true)
+        setTimeout(() => {
+          if (bot) bot.setControlState('jump', false)
+        }, 300)
+        console.log('🦘 跳跃')
+        break
+        
+      case 'move':
+        // 随机移动一小段距离
+        const angle = Math.random() * Math.PI * 2
+        const distance = 2 + Math.random() * 3
+        moveDirection = angle
+        isMoving = true
+        console.log('🚶 移动位置')
+        break
+    }
+  }, 15000 + Math.random() * 30000) // 15-45 秒随机间隔
+}
+
+// 持续移动行为（可选）
+function startMovement () {
+  if (activeTimer) clearInterval(activeTimer)
+  
+  activeTimer = setInterval(() => {
+    if (!bot || !bot.entity || bot.dead) return
+    
+    // 每 30-60 秒移动一次，每次移动 3-5 秒
+    const moveDuration = 3000 + Math.random() * 3000
+    const moveTime = 30000 + Math.random() * 30000
+    
+    setTimeout(() => {
+      if (!bot || !bot.entity || bot.dead) return
+      
+      bot.setControlState('forward', true)
+      bot.setControlState('sprint', Math.random() > 0.7)
+      
+      setTimeout(() => {
+        if (bot) {
+          bot.setControlState('forward', false)
+          bot.setControlState('sprint', false)
+          isMoving = false
+        }
+      }, moveDuration)
+    }, moveTime)
+  }, 60000)
+}
+
 function start () {
   cleanup()
-  console.log('正在向Aternos服务器发起登录...')
-
+  console.log('正在向 Aternos 服务器发起登录...')
+  
   try {
     bot = mineflayer.createBot(CONFIG)
   } catch (err) {
@@ -53,33 +143,43 @@ function start () {
     scheduleReconnect(RETRY_DELAY)
     return
   }
+  
   let kicked = false
-
+  
   bot.on('login', () => console.log('登录握手完成，正在加载游戏世界...'))
-
-  // 真正进服才会触发，避免假进服
+  
   bot.once('spawn', () => {
     console.log('✅ 机器人真正进入游戏，开始挂机')
-    // 打印调试信息，确认机器人真实存在于服务器中
     console.log('当前服务器在线玩家列表：', Object.keys(bot.players))
     console.log('机器人当前坐标：', bot.entity.position)
-    // 每60秒执行一次防AFK动作，模拟真实玩家
+    
+    // 原有的防 AFK 动作（每 60 秒）
     afkTimer = setInterval(() => {
       if (!bot.entity) return
       bot.swingArm('right')
-      bot.look(Math.random() * Math.PI * 2, Math.random() * Math.PI - Math.PI/2, false)
+      bot.look(
+        Math.random() * Math.PI * 2, 
+        Math.random() * Math.PI - Math.PI/2, 
+        false
+      )
     }, 60000)
+    
+    // 新增：轻量活跃行为
+    startActiveBehavior()
+    
+    // 可选：开启持续移动（更活跃，但可能引起注意）
+    // startMovement()
   })
-
+  
   bot.on('kicked', (reason) => {
     kicked = true
     console.log('❌ 被服务器踢出：', reason)
   })
-
+  
   bot.on('error', (err) => {
     console.log('⚠️ 运行错误：', err.message)
   })
-
+  
   bot.on('end', (reason) => {
     console.log('🔌 连接断开：', reason)
     cleanup()
